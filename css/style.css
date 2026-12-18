@@ -357,3 +357,41 @@ form.allday .times { display: none; }
   .row button, .btn, .danger button, details > button, button.primary { padding: 7px 10px; font-size: 13px; }
 }
 @media (max-width: 400px) { .tt { --ttcol: 38px; } }
+
+/* 1日の円グラフ */
+.clockcard { display: flex; flex-direction: column; gap: 10px; }
+@media (min-width: 700px) { .clockcard { flex-direction: row; align-items: center; } .clock { flex: 0 0 340px; } .clist { flex: 1; } }
+.clock { position: relative; width: 100%; max-width: 340px; margin: 0 auto; aspect-ratio: 1; }
+.clock svg { width: 100%; height: 100%; display: block; }
+.ctrack { fill: none; stroke: var(--bg); }
+.ctick { stroke: var(--sub); stroke-width: 1; opacity: .5; }
+.chour { font-size: 9px; fill: var(--sub); text-anchor: middle; dominant-baseline: central; }
+.carc { fill: none; cursor: pointer; stroke-linecap: butt; }
+.carc.class { opacity: .55; }
+.clabel { font-size: 9px; font-weight: 700; fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.25); stroke-width: 2px; }
+.cdue { font-size: 12px; text-anchor: middle; dominant-baseline: central; cursor: pointer; }
+.cdue.done { opacity: .35; }
+.chand { stroke: var(--red); stroke-width: 2.5; stroke-linecap: round; }
+.chub { fill: var(--red); }
+.ccenter { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; width: 40%; }
+.cnow { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.cinfo { font-size: 11px; word-break: break-all; font-weight: 700; margin-top: 2px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.cinfo small { display: block; font-weight: 500; color: var(--sub); }
+.cinfo.sub { font-weight: 500; color: var(--sub); font-size: 10px; -webkit-line-clamp: 2; }
+.clist { display: flex; flex-direction: column; }
+.citem { display: flex; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.citem:last-child { border-bottom: 0; }
+.citem i { width: 5px; align-self: stretch; border-radius: 3px; flex: none; }
+.citem .ct { font-size: 11px; color: var(--sub); line-height: 1.25; flex: none; font-variant-numeric: tabular-nums; }
+.citem b { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.citem small { font-size: 11px; color: var(--sub); flex: none; }
+.citem.now { background: var(--accent-weak); border-radius: 8px; }
+.citem.past { opacity: .5; }
+@media (max-width: 400px) { .clock { max-width: 280px; } .cnow { font-size: 22px; } .citem b { font-size: 13px; } }
+.quickadd { flex-wrap: wrap; }
+.quickadd input[name=title] { flex: 1 1 140px; }
+.duebtn { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 0 10px; font-size: 13px; color: var(--sub); white-space: nowrap; }
+.qadue { flex: 1 1 100%; display: flex; gap: 6px; }
+.qadue label { flex: 1; display: flex; flex-direction: column; font-size: 11px; }
+.qadue input { width: 100%; margin-top: 2px; flex: none !important; }
+@media (max-width: 400px) { .duebtn { font-size: 12px; padding: 0 8px; border-radius: 8px; } }

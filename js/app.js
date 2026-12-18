@@ -151,16 +151,77 @@ function viewDay() {
     ${isToday ? '' : '<button class="pill" data-act="day-today">今日</button>'}
   </div>
   ${allDay.length ? `<div class="allday">${allDay.map((e) => chip(e.title, e.color, 'big', `data-act="ev-edit" data-id="${esc(e.id)}" data-date="${ds}"`)).join('')}</div>` : ''}
+  ${dayClock(timed, dues, isToday ? nowMin : null, ds)}
   <section class="card">
     <h3>締切・TODO <small>${dues.length ? dues.length + '件' : ''}</small></h3>
     ${dues.length ? dues.map((t) => todoRow(t, { showDate: false })).join('') : '<p class="empty">この日が期限のものはありません</p>'}
   </section>
-  ${upcoming.length ? `<section class="card warn"><h3>⏰ 3日以内に期限</h3>${upcoming.map((t) => todoRow(t)).join('')}</section>` : ''}
-  <div class="tlwrap"><div class="timeline" style="height:${24 * HOUR}px">
-    ${Array.from({ length: 24 }, (_, h) => `<div class="hr" style="top:${h * HOUR}px"><span>${h}:00</span></div>`).join('')}
-    ${timed.map((x) => `<div class="blk ${x.cls || ''}" data-act="${x.act}" data-id="${esc(x.id)}" data-date="${ds}" style="--c:${esc(x.color || DEFAULT_COLOR)};top:${(x.s * HOUR) / 60}px;height:${Math.max(((x.e - x.s) * HOUR) / 60 - 2, 22)}px;left:calc(52px + (100% - 56px) * ${x.col / x.ncol});width:calc((100% - 56px) / ${x.ncol} - 3px)"><b>${esc(x.title)}</b><span>${esc(x.sub)}</span></div>`).join('')}
-    ${isToday ? `<div class="nowline" style="top:${(nowMin * HOUR) / 60}px"></div>` : ''}
-  </div></div>`;
+  ${upcoming.length ? `<section class="card warn"><h3>⏰ 3日以内に期限</h3>${upcoming.map((t) => todoRow(t)).join('')}</section>` : ''}`;
+}
+
+// ---------- 1日の予定を24時間の円グラフで表示 ----------
+function dayClock(timed, dues, nowMin, ds) {
+  const C = 150, R0 = 110, W = 26, GAP = 3;
+  const ang = (m) => (m / 1440) * 2 * Math.PI;
+  const pt = (m, r) => [C + r * Math.sin(ang(m)), C - r * Math.cos(ang(m))];
+  const f = (n) => n.toFixed(1);
+  const arc = (s, e, r) => {
+    e = Math.min(e, 1440 - 0.01);
+    const [x1, y1] = pt(s, r), [x2, y2] = pt(e, r);
+    return `M${f(x1)} ${f(y1)}A${r} ${r} 0 ${e - s > 720 ? 1 : 0} 1 ${f(x2)} ${f(y2)}`;
+  };
+  const lanes = Math.min(3, timed.reduce((m, x) => Math.max(m, x.ncol || 1), 1));
+  const w = lanes > 1 ? (W * 1.6) / lanes : W;
+  const laneR = (i) => R0 - i * (w + GAP);
+  let svg = `<circle cx="${C}" cy="${C}" r="${R0 - ((lanes - 1) * (w + GAP)) / 2}" class="ctrack" stroke-width="${lanes * w + (lanes - 1) * GAP}"/>`;
+  // 時刻の目盛り
+  for (let h = 0; h < 24; h++) {
+    const [a, b] = pt(h * 60, R0 + W / 2 + 2), [c, d] = pt(h * 60, R0 + W / 2 + (h % 3 ? 5 : 9));
+    svg += `<line x1="${f(a)}" y1="${f(b)}" x2="${f(c)}" y2="${f(d)}" class="ctick"/>`;
+  }
+  const innerR = laneR(lanes - 1) - w / 2;
+  for (const h of [0, 3, 6, 9, 12, 15, 18, 21]) {
+    const [x, y] = pt(h * 60, innerR - 9);
+    svg += `<text x="${f(x)}" y="${f(y)}" class="chour">${h}</text>`;
+  }
+  // 予定の弧
+  for (const x of timed) {
+    const r = laneR(Math.min(x.col || 0, lanes - 1));
+    const e = Math.max(x.e, x.s + 15);
+    svg += `<path d="${arc(x.s, e, r)}" stroke="${esc(x.color || DEFAULT_COLOR)}" stroke-width="${w}" class="carc ${x.cls || ''}" data-act="${x.act}" data-id="${esc(x.id)}" data-date="${ds}"><title>${esc(x.title)} ${esc(x.sub)}</title></path>`;
+    if (e - x.s >= 75 && lanes === 1) {
+      const [tx, ty] = pt((x.s + e) / 2, r);
+      svg += `<text x="${f(tx)}" y="${f(ty)}" class="clabel">${esc(x.title.length > 5 ? x.title.slice(0, 5) + '…' : x.title)}</text>`;
+    }
+  }
+  // 締切の印
+  for (const t of dues) {
+    const m = toMin(t.due.slice(11));
+    const [x, y] = pt(m, R0 + W / 2 + 13);
+    svg += `<text x="${f(x)}" y="${f(y)}" class="cdue ${t.done ? 'done' : ''}" data-act="todo-edit" data-id="${esc(t.id)}">⏰</text>`;
+  }
+  // 現在時刻の針
+  let center;
+  if (nowMin != null) {
+    const [x, y] = pt(nowMin, R0 + W / 2);
+    const [hx, hy] = pt(nowMin, innerR - 2);
+    svg += `<line x1="${f(hx)}" y1="${f(hy)}" x2="${f(x)}" y2="${f(y)}" class="chand"/><circle cx="${f(x)}" cy="${f(y)}" r="4" class="chub"/>`;
+    const cur = timed.find((x) => x.s <= nowMin && nowMin < x.e);
+    const next = timed.filter((x) => x.s > nowMin).sort((a, b) => a.s - b.s)[0];
+    const hm = (m) => `${Math.floor(m / 60)}:${pad(m % 60)}`;
+    center = `<div class="cnow">${hm(nowMin)}</div>` +
+      (cur ? `<div class="cinfo"><span style="color:${esc(cur.color)}">●</span>${esc(cur.title)}<small>〜${hm(cur.e)}</small></div>` : '') +
+      (next ? `<div class="cinfo sub">次 ${hm(next.s)}<br>${esc(next.title)}</div>` : (!cur ? '<div class="cinfo sub">予定なし</div>' : ''));
+  } else {
+    const total = timed.reduce((a, x) => a + (x.e - x.s), 0);
+    center = `<div class="cnow">${timed.length}件</div><div class="cinfo sub">${timed.length ? `合計 ${Math.floor(total / 60)}時間${total % 60 ? (total % 60) + '分' : ''}` : '予定なし'}</div>`;
+  }
+  const items = [...timed].sort((a, b) => a.s - b.s);
+  const hm2 = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+  return `<section class="card clockcard">
+    <div class="clock"><svg viewBox="0 0 300 300">${svg}</svg><div class="ccenter">${center}</div></div>
+    <div class="clist">${items.length ? items.map((x) => `<div class="citem ${nowMin != null && x.s <= nowMin && nowMin < x.e ? 'now' : ''} ${nowMin != null && x.e <= nowMin ? 'past' : ''}" data-act="${x.act}" data-id="${esc(x.id)}" data-date="${ds}"><i style="background:${esc(x.color || DEFAULT_COLOR)}"></i><span class="ct">${hm2(x.s)}<br>${hm2(x.e)}</span><b>${esc(x.title)}</b><small>${x.cls === 'class' ? esc(x.sub) : ''}</small></div>`).join('') : '<p class="empty">時間の決まった予定はありません</p>'}</div>
+  </section>`;
 }
 
 function layout(items) {
@@ -240,11 +301,11 @@ function viewTodo() {
   ];
   return `
   <div class="head"><span class="htitle">TODOリスト</span><button class="pill" data-act="tact-import">TACT取込</button></div>
-  <form class="quickadd" data-form="quick-todo">
+  <form class="quickadd ${ui.qaDue ? 'withdue' : ''}" data-form="quick-todo">
     <input name="title" placeholder="TODOを追加…" autocomplete="off" required>
-    <input name="date" type="date" title="期限日（任意）">
-    <input name="time" type="time" title="期限時刻（任意）">
+    <button type="button" class="duebtn" data-act="qa-due" title="期限を付ける（任意）">${ui.qaDue ? '期限なし' : '📅期限'}</button>
     <button class="primary">追加</button>
+    ${ui.qaDue ? `<div class="qadue"><label>期限日<input name="date" type="date" value="${today()}"></label><label>時刻（任意）<input name="time" type="time"></label></div>` : ''}
   </form>
   <div class="seg">${tabs.map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="todo-filter" data-f="${k}">${l}</button>`).join('')}</div>
   <section class="card">${arr.length ? arr.map((t) => todoRow(t)).join('') : '<p class="empty">ありません 🎉</p>'}</section>`;
@@ -718,6 +779,13 @@ const actions = {
   'todo-edit': (el) => openTodoModal(el.dataset.id),
   'todo-toggle': (el) => toggleTodo(el.dataset.id),
   'todo-to-cal': (el) => todoToCal(el.dataset.id),
+  'qa-due': () => {
+    const t = $('form[data-form=quick-todo] input[name=title]')?.value || '';
+    ui.qaDue = !ui.qaDue;
+    render();
+    const inp = $('form[data-form=quick-todo] input[name=title]');
+    if (inp) { inp.value = t; inp.focus(); }
+  },
   'todo-filter': (el) => { ui.todoFilter = el.dataset.f; render(); },
   'slot-edit': (el) => openSlotModal(el.dataset.id),
   'slot-new': (el) => openSlotModal(null, Number(el.dataset.day), Number(el.dataset.period)),
@@ -786,7 +854,7 @@ document.addEventListener('submit', (e) => {
   const f = e.target;
   if (f.dataset.form === 'quick-todo') {
     e.preventDefault();
-    const due = f.date.value ? `${f.date.value}T${f.time.value || '23:59'}` : '';
+    const due = f.date?.value ? `${f.date.value}T${f.time?.value || '23:59'}` : '';
     st.upsert('todos', { title: f.title.value.trim(), due, source: 'manual', done: false, color: DEFAULT_COLOR });
     f.reset();
     if (ui.todoFilter === 'done' || ui.todoFilter === 'tact') ui.todoFilter = 'open';
