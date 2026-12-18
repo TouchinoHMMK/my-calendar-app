@@ -6,7 +6,12 @@ export const TACT_MY_JSON = `${TACT_BASE}/direct/assignment/my.json`;
 export const TACT_SITE_JSON = `${TACT_BASE}/direct/site.json?_limit=500`;
 
 // 「線形代数学の発展１(2026年度秋１期/木３限)」→「線形代数学の発展１」
-export const shortCourse = (t) => String(t || '').replace(/\s*[（(][^（()）]*年度[^（()）]*[)）]\s*$/, '').trim();
+export const shortCourse = (t) => {
+  let s = String(t || '').trim(), prev;
+  // 末尾の「(2026年度秋１期/木３限)」「（2022年度以後入学生）」などを取る
+  do { prev = s; s = s.replace(/\s*[（(][^（()）]*(年度|入学)[^（()）]*[)）]\s*$/, '').trim(); } while (s !== prev);
+  return s || String(t || '').trim();
+};
 
 // 貼り付けた文字が授業一覧か課題一覧かを判定して読む
 export function parseTactPaste(text) {

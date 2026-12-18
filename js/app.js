@@ -5,7 +5,7 @@ import {
 import * as st from './store.js';
 import { expand, describeRepeat } from './recur.js';
 import { registerSW, enablePush, disablePush, generateVapid, localNotify, deviceId, deviceName, pushSupported } from './push.js';
-import { parseTactPaste, importTact, importSites, TACT_MY_JSON, TACT_SITE_JSON } from './tact.js';
+import { parseTactPaste, importTact, importSites, shortCourse, TACT_MY_JSON, TACT_SITE_JSON } from './tact.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -15,6 +15,8 @@ const ui = {
   date: today(),
   month: today().slice(0, 7),
   todoFilter: 'open',
+  term: localStorage.getItem('mycal.term'),
+  ttColor: localStorage.getItem('mycal.ttColor') || 'class',
 };
 
 const VIEWS = [
@@ -45,18 +47,6 @@ function todosInRange(from, to) {
   }
   for (const k in map) map[k].sort((a, b) => a.due.localeCompare(b.due));
   return map;
-}
-
-function classesOn(ds) {
-  const tt = st.store.data.timetable;
-  if (!tt.showInDay) return [];
-  if (tt.termStart && ds < tt.termStart) return [];
-  if (tt.termEnd && ds > tt.termEnd) return [];
-  const wd = parseYmd(ds).getDay();
-  return st
-    .list('slots')
-    .filter((s) => s.day === wd && s.name && tt.periods[s.period - 1])
-    .map((s) => ({ ...s, s: tt.periods[s.period - 1].s, e: tt.periods[s.period - 1].e }));
 }
 
 function sortTodos(arr) {
@@ -309,39 +299,6 @@ function viewTodo() {
   </form>
   <div class="seg">${tabs.map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="todo-filter" data-f="${k}">${l}</button>`).join('')}</div>
   <section class="card">${arr.length ? arr.map((t) => todoRow(t)).join('') : '<p class="empty">ありません 🎉</p>'}</section>`;
-}
-
-// ---------- 時間割の画面 ----------
-function viewTimetable() {
-  const tt = st.store.data.timetable;
-  const days = tt.saturday ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
-  const slots = st.list('slots');
-  const now = new Date();
-  const curWd = now.getDay();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
-  let html = `<div class="tt" style="grid-template-columns: var(--ttcol, 54px) repeat(${days.length}, 1fr)"><div></div>${days.map((d) => `<div class="tth ${d === curWd ? 'cur' : ''}">${WD[d]}</div>`).join('')}`;
-  tt.periods.forEach((p, i) => {
-    const pn = i + 1;
-    const live = nowMin >= toMin(p.s) && nowMin < toMin(p.e);
-    html += `<div class="ttp ${live ? 'cur' : ''}"><b>${pn}</b><small>${p.s}<br>${p.e}</small></div>`;
-    for (const d of days) {
-      const s = slots.find((x) => x.day === d && x.period === pn);
-      const link = s && safeUrl(s.link);
-      const openTodos = s?.name ? st.list('todos').filter((t) => !t.done && t.course === s.name).length : 0;
-      html += s && s.name
-        ? `<div class="tts filled ${live && d === curWd ? 'live' : ''}" style="--c:${esc(s.color || DEFAULT_COLOR)}" data-act="slot-edit" data-id="${esc(s.id)}">
-            <b>${esc(s.name)}</b>${s.room ? `<span>${esc(s.room)}</span>` : ''}
-            ${openTodos ? `<em class="cnt">課題${openTodos}</em>` : ''}
-            ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="ttlink">TACT↗</a>` : ''}
-          </div>`
-        : `<div class="tts" data-act="slot-new" data-day="${d}" data-period="${pn}"><span class="plus">＋</span></div>`;
-    }
-  });
-  html += '</div>';
-  return `
-  <div class="head"><span class="htitle">時間割</span><button class="pill" data-act="tt-settings">時限・学期の設定</button></div>
-  ${html}
-  <p class="hint">コマをタップして授業を登録。TACTの授業ページURLを入れると、課題からその授業ページにとべます。${tt.showInDay ? '授業は「今日」の画面にも表示されます。' : ''}</p>`;
 }
 
 // ---------- 設定 ----------
@@ -626,41 +583,166 @@ function todoToCal(id) {
   });
 }
 
-// ---------- 時間割のコマ ----------
+// ---------- 時間割（学期・クォーターごと） ----------
+const MAIN_TERM = 'main';
+const slotTerm = (s) => s.term || MAIN_TERM;
+function terms() {
+  const tt = st.store.data.timetable;
+  return tt.terms?.length ? tt.terms : [{ id: MAIN_TERM, name: '時間割', start: tt.termStart || '', end: tt.termEnd || '' }];
+}
+function curTerm() {
+  const ts = terms();
+  return ts.find((t) => t.id === ui.term) || ts.find((t) => t.id === st.store.data.timetable.current) || ts[0];
+}
+const slotId = (term, d, p) => (term === MAIN_TERM ? `slot-${d}-${p}` : `slot-${term}-${d}-${p}`);
+const termSlots = (termId) => st.list('slots').filter((s) => slotTerm(s) === termId);
+
+// 色分けのモード
+const COLOR_MODES = {
+  class: { label: '授業ごと' },
+  exam: { label: '期末テスト', key: 'exam', map: { yes: ['#e53935', '期末テストあり'], no: ['#33b679', '期末テストなし'], '': ['#9e9e9e', '未設定'] } },
+  attend: { label: '出席', key: 'attend', map: { yes: ['#039be5', '出席をとる'], no: ['#f4511e', '出席をとらない'], '': ['#9e9e9e', '未設定'] } },
+};
+function slotColor(s, mode = ui.ttColor || 'class') {
+  const m = COLOR_MODES[mode];
+  if (!m || !m.key) return s.color || DEFAULT_COLOR;
+  return (m.map[s[m.key] || ''] || m.map[''])[0];
+}
+const GRADE_KEYS = [['exam', '期末', '#e53935'], ['attend', '出席', '#039be5'], ['report', '課題', '#33b679'], ['other', 'その他', '#9e9e9e']];
+function gradeBar(g) {
+  if (!g) return '';
+  const tot = GRADE_KEYS.reduce((a, [k]) => a + (Number(g[k]) || 0), 0);
+  if (!tot) return '';
+  return `<div class="gbar">${GRADE_KEYS.filter(([k]) => Number(g[k]) > 0).map(([k, , c]) => `<i style="flex:${Number(g[k])};background:${c}"></i>`).join('')}</div>`;
+}
+const gradeText = (g) => (g ? GRADE_KEYS.filter(([k]) => Number(g[k]) > 0).map(([k, l]) => `${l}${Number(g[k])}%`).join(' ') : '');
+
+function classesOn(ds) {
+  const tt = st.store.data.timetable;
+  if (!tt.showInDay) return [];
+  const sel = curTerm().id;
+  const active = new Set(terms().filter((t) => (t.start || t.end ? (!t.start || ds >= t.start) && (!t.end || ds <= t.end) : t.id === sel)).map((t) => t.id));
+  const wd = parseYmd(ds).getDay();
+  return st
+    .list('slots')
+    .filter((s) => active.has(slotTerm(s)) && s.day === wd && s.name && tt.periods[s.period - 1])
+    .map((s) => ({ ...s, s: tt.periods[s.period - 1].s, e: tt.periods[s.period - 1].e }));
+}
+
+function viewTimetable() {
+  const tt = st.store.data.timetable;
+  const term = curTerm();
+  const ts = terms();
+  const days = tt.saturday ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+  const slots = termSlots(term.id);
+  const mode = ui.ttColor || 'class';
+  const now = new Date();
+  const curWd = now.getDay();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let html = `<div class="tt" style="grid-template-columns: var(--ttcol, 54px) repeat(${days.length}, 1fr)"><div></div>${days.map((d) => `<div class="tth ${d === curWd ? 'cur' : ''}">${WD[d]}</div>`).join('')}`;
+  tt.periods.forEach((p, i) => {
+    const pn = i + 1;
+    const live = nowMin >= toMin(p.s) && nowMin < toMin(p.e);
+    html += `<div class="ttp ${live ? 'cur' : ''}"><b>${pn}</b><small>${p.s}<br>${p.e}</small></div>`;
+    for (const d of days) {
+      const s = slots.find((x) => x.day === d && x.period === pn);
+      const link = s && safeUrl(s.link);
+      const openTodos = s?.name ? st.list('todos').filter((t) => !t.done && t.course === s.name).length : 0;
+      const tags = s ? [s.exam === 'yes' && '<em class="tag t-exam">試験</em>', s.attend === 'no' && '<em class="tag t-noatt">出席なし</em>'].filter(Boolean).join('') : '';
+      html += s && s.name
+        ? `<div class="tts filled ${live && d === curWd ? 'live' : ''}" style="--c:${esc(slotColor(s, mode))}" data-act="slot-edit" data-id="${esc(s.id)}">
+            <b>${esc(s.name)}</b>${s.room ? `<span>${esc(s.room)}</span>` : ''}
+            ${tags ? `<div class="tags">${tags}</div>` : ''}
+            ${openTodos ? `<em class="cnt">課題${openTodos}</em>` : ''}
+            ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener" class="ttlink">TACT↗</a>` : ''}
+            ${gradeBar(s.grade)}
+          </div>`
+        : `<div class="tts" data-act="slot-new" data-day="${d}" data-period="${pn}"><span class="plus">＋</span></div>`;
+    }
+  });
+  html += '</div>';
+  const m = COLOR_MODES[mode];
+  const legendHtml = m.map
+    ? `<div class="legend">${Object.values(m.map).map(([c, l]) => `<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`
+    : `<div class="legend"><span><i style="background:#e53935"></i>期末</span><span><i style="background:#039be5"></i>出席</span><span><i style="background:#33b679"></i>課題</span><span><i style="background:#9e9e9e"></i>その他</span><span>…コマ下の帯＝評価の割合</span></div>`;
+  const dateNote = term.start || term.end ? `${term.start ? fmtDate(term.start, false) : ''}〜${term.end ? fmtDate(term.end, false) : ''}` : '期間未設定';
+  return `
+  <div class="head"><span class="htitle">時間割</span><button class="pill" data-act="tt-settings">設定</button></div>
+  <div class="termbar">
+    <div class="seg terms">${ts.map((t) => `<button class="${t.id === term.id ? 'on' : ''}" data-act="term-sel" data-id="${esc(t.id)}">${esc(t.name)}</button>`).join('')}</div>
+    <button class="iconbtn" data-act="term-add" title="時間割を追加">＋追加</button>
+  </div>
+  <div class="ttsub"><span>${esc(dateNote)}</span><button class="link" data-act="tt-from-tact">TACTの授業一覧から作成</button></div>
+  <div class="seg small ttcolor">${Object.entries(COLOR_MODES).map(([k, v]) => `<button class="${mode === k ? 'on' : ''}" data-act="tt-color" data-m="${k}">${v.label}</button>`).join('')}</div>
+  ${html}
+  ${legendHtml}
+  <p class="hint">コマをタップして授業を登録・編集。期末テストや出席の有無、評価の割合もコマごとにメモできます。</p>`;
+}
+
 function openSlotModal(id, day, period) {
-  const s = id ? st.get('slots', id) : { day, period, name: '', room: '', teacher: '', color: COLORS[(day * 3 + period) % COLORS.length], link: '', note: '' };
+  const term = curTerm();
+  const s = id ? st.get('slots', id) : { term: term.id, day, period, name: '', room: '', teacher: '', color: COLORS[(day * 3 + period) % COLORS.length], link: '', note: '', exam: '', attend: '', grade: {} };
   const tt = st.store.data.timetable;
   const p = tt.periods[s.period - 1] || {};
+  const g = s.grade || {};
+  const tri = (name, val, opts) => `<div class="seg small tri">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${(val || '') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   openModal(`
     <form data-form="slot">
       <div class="mhead"><button type="button" class="link" data-act="close">キャンセル</button><b>${WD[s.day]}曜 ${s.period}限 <small>${p.s || ''}–${p.e || ''}</small></b><button class="link strong">保存</button></div>
       <input name="name" class="titlein" placeholder="授業名" value="${esc(s.name)}" required autofocus>
       <div class="frow times"><label>教室<input name="room" value="${esc(s.room || '')}"></label><label>先生<input name="teacher" value="${esc(s.teacher || '')}"></label></div>
       <div class="frow"><label>TACTの授業ページURL<input name="link" type="url" value="${esc(s.link || '')}" placeholder="https://tact.ac.thers.ac.jp/portal/site/..."></label></div>
-      <p class="hint">TACTで授業のページを開いたときのアドレスをコピーして貼り付けてください。</p>
-      <div class="flabel">色</div>${colorPicker(s.color)}
-      <div class="flabel">メモ</div><textarea name="note" rows="2">${esc(s.note || '')}</textarea>
+      <div class="flabel">期末テスト</div>${tri('exam', s.exam, [['yes', 'あり'], ['no', 'なし'], ['', '未定']])}
+      <div class="flabel">出席</div>${tri('attend', s.attend, [['yes', 'とる'], ['no', 'とらない'], ['', '未定']])}
+      <div class="flabel">評価の割合（%） <span id="gsum"></span></div>
+      <div class="grades">${GRADE_KEYS.map(([k, l, c]) => `<label><span><i style="background:${c}"></i>${l}</span><input type="number" inputmode="numeric" min="0" max="100" name="g_${k}" value="${g[k] ?? ''}"></label>`).join('')}</div>
+      <div class="flabel">メモ（評価基準の詳細・持ち込み可など）</div><textarea name="note" rows="3">${esc(s.note || '')}</textarea>
+      <div class="flabel">色（「授業ごと」の色分けで使います）</div>${colorPicker(s.color)}
       ${safeUrl(s.link) ? `<div class="row"><a class="btn" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">TACTの授業ページを開く ↗</a></div>` : ''}
       ${id ? '<div class="danger"><button type="button" data-act="slot-del">このコマを空にする</button></div>' : ''}
     </form>`,
   (sheet) => {
     const form = $('form', sheet);
+    const upd = () => {
+      const vals = GRADE_KEYS.map(([k]) => form['g_' + k].value).filter((v) => v !== '');
+      const tot = vals.reduce((a, v) => a + Number(v), 0);
+      $('#gsum', sheet).textContent = vals.length ? `合計 ${tot}%${tot !== 100 ? '（100%になっていません）' : ' ✓'}` : '';
+      $('#gsum', sheet).className = vals.length && tot !== 100 ? 'warnt' : 'okt';
+      // 割合を入れたら「あり/なし」を自動で選ぶ（未定のときだけ）
+      for (const k of ['exam', 'attend']) {
+        const v = form['g_' + k].value;
+        const cur = form.querySelector(`input[name=${k}]:checked`)?.value ?? '';
+        if (v !== '' && cur === '') form.querySelector(`input[name=${k}][value="${Number(v) > 0 ? 'yes' : 'no'}"]`).checked = true;
+      }
+    };
+    form.addEventListener('input', upd);
+    upd();
     form.addEventListener('submit', (x) => {
       x.preventDefault();
       const link = form.link.value.trim();
       const prevName = s.name;
       const name = form.name.value.trim();
+      const tid = slotTerm(s);
       const twin = st.list('slots').find((o) => o.name === name && o.id !== s.id);
-      const item = { ...s, id: `slot-${s.day}-${s.period}`, name, room: form.room.value.trim(), teacher: form.teacher.value.trim(), link: safeUrl(link) ? link : twin?.link || '', color: readColor(form), note: form.note.value };
+      const grade = {};
+      for (const [k] of GRADE_KEYS) if (form['g_' + k].value !== '') grade[k] = Math.max(0, Math.min(100, Number(form['g_' + k].value)));
+      const shared = {
+        link: safeUrl(link) ? link : twin?.link || '',
+        color: readColor(form),
+        exam: form.querySelector('input[name=exam]:checked')?.value || '',
+        attend: form.querySelector('input[name=attend]:checked')?.value || '',
+        grade,
+        note: form.note.value,
+      };
+      const item = { ...s, id: s.id || slotId(tid, s.day, s.period), term: tid, name, room: form.room.value.trim(), teacher: form.teacher.value.trim(), ...shared };
       st.batch(() => {
         st.upsert('slots', item, { silent: true });
-        // 同じ授業名のコマ（週2回の授業など）にリンクと色をそろえる
+        // 同じ授業名のコマ（週2回の授業など）にも同じ情報をそろえる
         for (const o of st.list('slots')) {
           if (o.id !== item.id && (o.name === item.name || (prevName && o.name === prevName))) {
-            st.upsert('slots', { ...o, name: item.name, link: item.link || o.link, color: item.color }, { silent: true });
+            st.upsert('slots', { ...o, name: item.name, ...shared, link: shared.link || o.link }, { silent: true });
           }
         }
-        // 授業名が一致するTACT課題にリンクを付ける
         if (item.link) for (const t of st.list('todos')) {
           if (t.source === 'tact' && t.course === item.name && (!t.link || t.link === TACT_BASE)) st.upsert('todos', { ...t, link: item.link }, { silent: true });
         }
@@ -673,19 +755,126 @@ function openSlotModal(id, day, period) {
   });
 }
 
+function saveTerms(list) {
+  st.setObj('timetable', { terms: list, termStart: '', termEnd: '' });
+}
+
+function openTermModal(termId) {
+  const ts = terms();
+  const t = ts.find((x) => x.id === termId) || { id: '', name: '', start: '', end: '' };
+  const isNew = !t.id;
+  openModal(`
+    <form data-form="term">
+      <div class="mhead"><button type="button" class="link" data-act="close">キャンセル</button><b>${isNew ? '時間割を追加' : '時間割の名前・期間'}</b><button class="link strong">保存</button></div>
+      <input name="name" class="titlein" placeholder="例: 秋1期" value="${esc(t.name)}" required autofocus>
+      <div class="frow times"><label>開始日<input type="date" name="start" value="${t.start || ''}"></label><label>終了日<input type="date" name="end" value="${t.end || ''}"></label></div>
+      <p class="hint">期間を入れると、その期間の「今日」の画面にこの時間割の授業が出ます。期間が空の時間割は、時間割画面で選んでいるときだけ出ます。</p>
+      ${isNew && ts.length ? `<div class="frow"><label class="sw"><input type="checkbox" name="copy"><span>「${esc(curTerm().name)}」の授業をコピーして作る</span></label></div>` : ''}
+      ${!isNew && ts.length > 1 ? '<div class="danger"><button type="button" data-act="term-del">この時間割を削除</button></div>' : ''}
+    </form>`,
+  (sheet) => {
+    const form = $('form', sheet);
+    form.addEventListener('submit', (x) => {
+      x.preventDefault();
+      const v = { name: form.name.value.trim(), start: form.start.value, end: form.end.value };
+      if (isNew) {
+        const id = 't' + Date.now().toString(36);
+        const src = curTerm().id;
+        saveTerms([...ts, { id, ...v }]);
+        if (form.copy?.checked) st.batch(() => termSlots(src).forEach((o) => st.upsert('slots', { ...o, id: slotId(id, o.day, o.period), term: id }, { silent: true })));
+        ui.term = id;
+        localStorage.setItem('mycal.term', id);
+      } else saveTerms(ts.map((x) => (x.id === t.id ? { ...x, ...v } : x)));
+      closeModal();
+      render();
+    });
+    sheet.addEventListener('click', (x) => {
+      if (x.target.closest('[data-act]')?.dataset.act !== 'term-del') return;
+      if (!confirm(`「${t.name}」とその授業をすべて削除しますか？`)) return;
+      st.batch(() => termSlots(t.id).forEach((o) => st.upsert('slots', { id: o.id, deleted: true }, { silent: true })));
+      saveTerms(ts.filter((x) => x.id !== t.id));
+      ui.term = null;
+      closeModal();
+      render();
+    });
+  });
+}
+
+// TACTの授業名「○○(2026年度秋１期/水１限,水２限)」から時間割を作る
+const toHalf = (s) => String(s).replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+function parseCourseTitle(title) {
+  const m = String(title).match(/[（(]\s*(\d{4}|[０-９]{4})年度\s*([^/／()（）]*)[/／]([^()（）]*)[)）]\s*$/);
+  if (!m) return null;
+  const year = toHalf(m[1]);
+  const termName = toHalf(m[2]).trim();
+  const slots = [];
+  for (const part of m[3].split(/[,、，]/)) {
+    const x = toHalf(part).match(/([月火水木金土])\s*(\d+)\s*限/);
+    if (x) slots.push({ day: '日月火水木金土'.indexOf(x[1]), period: Number(x[2]) });
+  }
+  if (!termName || termName.includes('未確定') || !slots.length) return null;
+  return { year, termName, slots, name: shortCourse(title) };
+}
+
+function buildFromTact() {
+  const sites = st.store.data.settings.tactSites || {};
+  const parsed = Object.entries(sites).map(([id, title]) => ({ id, ...parseCourseTitle(title) })).filter((x) => x.name && x.slots);
+  if (!parsed.length) return null;
+  const year = parsed.reduce((m, x) => (x.year > m ? x.year : m), '0');
+  const list = parsed.filter((x) => x.year === year);
+  let ts = terms();
+  // まだ何も入っていない最初の時間割は使い回す
+  const blank = ts.length === 1 && !termSlots(ts[0].id).length && ts[0].name === '時間割';
+  const termIdOf = {};
+  const names = [...new Set(list.map((x) => x.termName))].sort();
+  names.forEach((nm, i) => {
+    let t = ts.find((x) => x.name === nm);
+    if (!t) {
+      if (blank && i === 0) { t = { ...ts[0], name: nm }; ts = [t]; }
+      else { t = { id: 't' + Date.now().toString(36) + i, name: nm, start: '', end: '' }; ts = [...ts, t]; }
+    }
+    termIdOf[nm] = t.id;
+  });
+  saveTerms(ts);
+  let added = 0, skipped = 0;
+  const maxP = Math.max(...list.flatMap((x) => x.slots.map((s) => s.period)));
+  const sat = list.some((x) => x.slots.some((s) => s.day === 6));
+  st.batch(() => {
+    list.forEach((c, ci) => {
+      const tid = termIdOf[c.termName];
+      for (const sl of c.slots) {
+        const existing = termSlots(tid).find((o) => o.day === sl.day && o.period === sl.period && o.name);
+        if (existing) { skipped++; continue; }
+        st.upsert('slots', { id: slotId(tid, sl.day, sl.period), term: tid, day: sl.day, period: sl.period, name: c.name, room: '', teacher: '', link: `${TACT_BASE}/portal/site/${encodeURIComponent(c.id)}`, color: COLORS[(ci * 5) % COLORS.length], note: '', exam: '', attend: '', grade: {} }, { silent: true });
+        added++;
+      }
+    });
+  });
+  const tt = st.store.data.timetable;
+  if (maxP > tt.periods.length || (sat && !tt.saturday)) {
+    const periods = tt.periods.slice();
+    while (periods.length < maxP) { const last = periods[periods.length - 1]; const s0 = toMin(last.e) + 15; const f = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; periods.push({ s: f(s0), e: f(s0 + 90) }); }
+    st.setObj('timetable', { periods, saturday: tt.saturday || sat });
+  }
+  ui.term = termIdOf[names[0]];
+  localStorage.setItem('mycal.term', ui.term);
+  return { added, skipped, terms: names };
+}
+
 function openTtSettings() {
   const tt = st.store.data.timetable;
   let periods = tt.periods.map((p) => ({ ...p }));
   const draw = () => periods.map((p, i) => `<div class="frow times"><b class="pn">${i + 1}限</b><input type="time" data-pi="${i}" data-k="s" value="${p.s}"><span>〜</span><input type="time" data-pi="${i}" data-k="e" value="${p.e}"></div>`).join('');
   openModal(`
     <form data-form="tt">
-      <div class="mhead"><button type="button" class="link" data-act="close">キャンセル</button><b>時限・学期の設定</b><button class="link strong">保存</button></div>
+      <div class="mhead"><button type="button" class="link" data-act="close">キャンセル</button><b>時間割の設定</b><button class="link strong">保存</button></div>
+      <div class="flabel">「${esc(curTerm().name)}」</div>
+      <div class="row"><button type="button" data-act="term-edit">名前・期間を変える／削除</button></div>
+      <div class="flabel">時限（全部の時間割で共通）</div>
       <div id="plist">${draw()}</div>
       <div class="row"><button type="button" data-act="p-add">時限を追加</button><button type="button" data-act="p-rm">最後の時限を削除</button></div>
       <div class="frow"><label class="sw"><input type="checkbox" name="saturday" ${tt.saturday ? 'checked' : ''}><span>土曜日も表示</span></label></div>
       <div class="frow"><label class="sw"><input type="checkbox" name="showInDay" ${tt.showInDay ? 'checked' : ''}><span>授業を「今日」の画面に表示</span></label></div>
-      <div class="frow times"><label>学期の開始日<input type="date" name="termStart" value="${tt.termStart || ''}"></label><label>終了日<input type="date" name="termEnd" value="${tt.termEnd || ''}"></label></div>
-      <p class="hint">学期の期間を入れると、その期間だけ授業が「今日」の画面に出ます。</p>
     </form>`,
   (sheet) => {
     const form = $('form', sheet);
@@ -695,13 +884,14 @@ function openTtSettings() {
     });
     sheet.addEventListener('click', (x) => {
       const a = x.target.closest('[data-act]')?.dataset.act;
+      if (a === 'term-edit') { closeModal(); openTermModal(curTerm().id); return; }
       if (a === 'p-add') { const last = periods[periods.length - 1] || { e: '08:30' }; const s = toMin(last.e) + 15; const f = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; periods.push({ s: f(s), e: f(s + 90) }); }
       if (a === 'p-rm' && periods.length > 1) periods.pop();
       if (a === 'p-add' || a === 'p-rm') $('#plist', sheet).innerHTML = draw();
     });
     form.addEventListener('submit', (x) => {
       x.preventDefault();
-      st.setObj('timetable', { periods, saturday: form.saturday.checked, showInDay: form.showInDay.checked, termStart: form.termStart.value, termEnd: form.termEnd.value });
+      st.setObj('timetable', { periods, saturday: form.saturday.checked, showInDay: form.showInDay.checked });
       closeModal();
     });
   });
@@ -732,6 +922,16 @@ function openTactImport() {
           toast(`授業一覧: ${x.count}件を読み込みました${x.updated ? `（課題${x.updated}件に授業名を付与）` : ''}。次は課題の一覧です`);
           $('#tactjson', sheet).value = '';
           $('.steps li small', sheet)?.remove();
+          if (!$('#ttbuild', sheet)) {
+            $('.steps', sheet).insertAdjacentHTML('afterend', '<div class="row"><button type="button" id="ttbuild">📅 この授業一覧から時間割を作る</button></div>');
+            $('#ttbuild', sheet).onclick = () => {
+              const b = buildFromTact();
+              if (!b) return alert('授業名から曜日・時限を読み取れませんでした');
+              toast(`時間割: ${b.terms.join('・')} に ${b.added}コマ追加`);
+              $('#ttbuild', sheet).disabled = true;
+              $('#ttbuild', sheet).textContent = '✓ 時間割を作りました';
+            };
+          }
           return;
         }
         const res = importTact(r.items);
@@ -790,6 +990,20 @@ const actions = {
   'slot-edit': (el) => openSlotModal(el.dataset.id),
   'slot-new': (el) => openSlotModal(null, Number(el.dataset.day), Number(el.dataset.period)),
   'tt-settings': openTtSettings,
+  'term-sel': (el) => { ui.term = el.dataset.id; localStorage.setItem('mycal.term', ui.term); render(); },
+  'term-add': () => openTermModal(null),
+  'tt-color': (el) => { ui.ttColor = el.dataset.m; localStorage.setItem('mycal.ttColor', ui.ttColor); render(); },
+  'tt-from-tact': () => {
+    if (!Object.keys(st.store.data.settings.tactSites || {}).length) {
+      toast('先にTACTの「授業の一覧」を取り込んでください');
+      openTactImport();
+      return;
+    }
+    const r = buildFromTact();
+    if (!r) return alert('授業名から曜日・時限を読み取れませんでした');
+    render();
+    toast(`${r.terms.join('・')} に ${r.added}コマ追加${r.skipped ? `（入力済み${r.skipped}コマはそのまま）` : ''}`);
+  },
   'tact-import': openTactImport,
   'sync-now': () => st.sync(),
   'push-on': async () => {
