@@ -5,7 +5,7 @@ import {
 import * as st from './store.js';
 import { expand, describeRepeat } from './recur.js';
 import { registerSW, enablePush, disablePush, generateVapid, localNotify, deviceId, deviceName, pushSupported } from './push.js';
-import { parseTactJson, importTact, TACT_MY_JSON } from './tact.js';
+import { parseTactPaste, importTact, importSites, TACT_MY_JSON, TACT_SITE_JSON } from './tact.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -648,26 +648,34 @@ function openTtSettings() {
 
 // ---------- TACT 取込 ----------
 function openTactImport() {
+  const hasSites = Object.keys(st.store.data.settings.tactSites || {}).length > 0;
   openModal(`
-    <div class="mhead"><button type="button" class="link" data-act="close">閉じる</button><b>TACTの課題を取り込む</b><span></span></div>
+    <div class="mhead"><button type="button" class="link" data-act="close">閉じる</button><b>TACTから取り込む</b><span></span></div>
+    <p class="hint">PCのブラウザでTACTにログインしてから行ってください。それぞれ「開く → 全部コピー → 下に貼り付け → 取り込む」です。</p>
     <ol class="steps">
-      <li>このボタンでTACTの課題一覧（JSON）を開く（ログインが必要）<br><a class="btn" href="${TACT_MY_JSON}" target="_blank" rel="noopener">課題一覧JSONを開く ↗</a></li>
-      <li>表示された文字を<b>すべて選択してコピー</b></li>
-      <li>下に貼り付けて「取り込む」</li>
+      <li><b>授業の一覧</b>（授業名を付けるため・最初に1回）${hasSites ? ' <small>✓取込済み</small>' : ''}<br><a class="btn" href="${TACT_SITE_JSON}" target="_blank" rel="noopener">授業一覧を開く ↗</a></li>
+      <li><b>課題の一覧</b>（授業ページへのリンクが付きます）<br><a class="btn" href="${TACT_MY_JSON}" target="_blank" rel="noopener">課題一覧を開く ↗</a></li>
     </ol>
-    <textarea id="tactjson" rows="6" placeholder='{"assignment_collection":[ ... ]}'></textarea>
+    <textarea id="tactjson" rows="6" placeholder='開いたページの文字をここに貼り付け'></textarea>
     <div class="row"><button class="primary" id="tactgo">取り込む</button><button id="tactpaste">クリップボードから貼り付け</button></div>
-    <p class="hint">提出済みの課題は完了の状態で取り込まれます（初回のみ）。時間割にTACTのURLを登録しておくと、授業名が自動で付きます。</p>`,
+    <p class="hint">どちらを貼り付けたかは自動で判断します。提出済みの課題は完了の状態で取り込まれます（初回のみ）。</p>`,
   (sheet) => {
     $('#tactpaste', sheet).onclick = async () => {
       try { $('#tactjson', sheet).value = await navigator.clipboard.readText(); } catch { alert('貼り付けできませんでした。手動で貼り付けてください。'); }
     };
     $('#tactgo', sheet).onclick = () => {
       try {
-        const items = parseTactJson($('#tactjson', sheet).value);
-        const r = importTact(items);
+        const r = parseTactPaste($('#tactjson', sheet).value);
+        if (r.type === 'sites') {
+          const x = importSites(r.sites);
+          toast(`授業一覧: ${x.count}件を読み込みました${x.updated ? `（課題${x.updated}件に授業名を付与）` : ''}。次は課題の一覧です`);
+          $('#tactjson', sheet).value = '';
+          $('.steps li small', sheet)?.remove();
+          return;
+        }
+        const res = importTact(r.items);
         closeModal();
-        toast(`TACT: ${r.added}件追加・${r.updated}件更新（全${items.length}件）`);
+        toast(`TACT: ${res.added}件追加・${res.updated}件更新（全${r.items.length}件）`);
         ui.todoFilter = 'tact';
         go('todo');
       } catch (e) {

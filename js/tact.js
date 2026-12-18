@@ -1,8 +1,42 @@
 // TACT（Sakai）の課題一覧 JSON を取り込む
 import { pad, TACT_BASE, TACT_COLOR } from './util.js';
-import { list, batch, upsert, store } from './store.js';
+import { list, batch, upsert, store, setObj } from './store.js';
 
 export const TACT_MY_JSON = `${TACT_BASE}/direct/assignment/my.json`;
+export const TACT_SITE_JSON = `${TACT_BASE}/direct/site.json?_limit=500`;
+
+// 「線形代数学の発展１(2026年度秋１期/木３限)」→「線形代数学の発展１」
+export const shortCourse = (t) => String(t || '').replace(/\s*[（(][^（()）]*年度[^（()）]*[)）]\s*$/, '').trim();
+
+// 貼り付けた文字が授業一覧か課題一覧かを判定して読む
+export function parseTactPaste(text) {
+  let j;
+  try {
+    j = JSON.parse(text.trim());
+  } catch {
+    throw new Error('JSONとして読み取れませんでした。ページの文字をすべてコピーして貼り付けてください。');
+  }
+  if (j && Array.isArray(j.site_collection)) {
+    const sites = {};
+    for (const x of j.site_collection) if (x && x.id) sites[x.id] = x.title || x.entityTitle || '';
+    return { type: 'sites', sites };
+  }
+  return { type: 'assignments', items: parseTactJson(text) };
+}
+
+// 授業一覧（サイトID→授業名）を保存し、取り込み済みの課題にも授業名を付ける
+export function importSites(sites) {
+  setObj('settings', { tactSites: { ...(store.data.settings.tactSites || {}), ...sites } });
+  let n = 0;
+  batch(() => {
+    for (const t of list('todos')) {
+      if (t.source !== 'tact' || !t.tactSite || t.course) continue;
+      const name = shortCourse(sites[t.tactSite]);
+      if (name) { upsert('todos', { ...t, course: name }, { silent: true }); n++; }
+    }
+  });
+  return { count: Object.keys(sites).length, updated: n };
+}
 
 function toMs(v) {
   if (v == null) return null;
@@ -54,7 +88,7 @@ const norm = (s) => String(s || '').replace(/\s/g, '').toLowerCase();
 // 同じ課題を重複登録しないように探す
 export function findSame(todos, item) {
   return todos.find((t) => {
-    if (t.source !== 'tact') return false;
+    if (t.source !== 'tact' || t.kind === 'quiz') return false;
     if (item.tactAid && t.tactAid === item.tactAid) return true;
     if (!t.due || !item.due || t.due !== item.due) return false;
     const a = norm(t.title), b = norm(item.title);
@@ -72,11 +106,13 @@ export function importTact(items) {
   batch(() => {
     for (const a of items) {
       const slot = courseForSite(a.site);
-      const course = slot?.name || a.siteTitle || '';
+      const course = slot?.name || shortCourse(store.data.settings.tactSites?.[a.site] || a.siteTitle);
       const cand = { tactAid: a.aid, title: a.title, due: a.due };
       const ex = findSame(list('todos'), cand);
       if (ex) {
-        const patch = { ...ex, tactAid: a.aid, link: a.link, course: ex.course || course };
+        const patch = { ...ex, tactAid: a.aid, tactSite: a.site, kind: 'assignment', link: a.link, course: ex.course || course };
+        if (slot?.color && (!ex.color || ex.color === TACT_COLOR)) patch.color = slot.color;
+        if (a.submitted && !ex.done) Object.assign(patch, { done: true, doneAt: Date.now() }); // TACTで提出済みなら完了に
         if (!ex.edited) Object.assign(patch, { title: a.title, due: a.due });
         if (JSON.stringify(patch) !== JSON.stringify(ex)) {
           upsert('todos', patch, { silent: true });
@@ -87,6 +123,8 @@ export function importTact(items) {
           id: 'tact-a-' + a.aid,
           source: 'tact',
           tactAid: a.aid,
+          tactSite: a.site,
+          kind: 'assignment',
           title: a.title,
           due: a.due,
           link: a.link,
