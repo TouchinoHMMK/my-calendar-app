@@ -844,7 +844,11 @@ function buildFromTact() {
   // まだ何も入っていない最初の時間割は使い回す
   const blank = ts.length === 1 && !termSlots(ts[0].id).length && ts[0].name === '時間割';
   const termIdOf = {};
-  const names = [...new Set(list.map((x) => x.termName))].sort();
+  // 「春」「秋」のような学期通しの授業は、その学期の1期・2期の両方に入れる
+  const quarters = new Set(list.map((x) => x.termName).filter((n) => /[12]期$/.test(n)));
+  const expandTerm = (n) => (/[12]期$/.test(n) ? [n] : [`${n}1期`, `${n}2期`].some((q) => quarters.has(q)) ? [`${n}1期`, `${n}2期`] : [n]);
+  for (const c of list) c.termNames = expandTerm(c.termName);
+  const names = [...new Set(list.flatMap((x) => x.termNames))].sort();
   names.forEach((nm, i) => {
     let t = ts.find((x) => x.name === nm);
     if (!t) {
@@ -858,15 +862,15 @@ function buildFromTact() {
   const maxP = Math.max(...list.flatMap((x) => x.slots.map((s) => s.period)));
   const sat = list.some((x) => x.slots.some((s) => s.day === 6));
   st.batch(() => {
-    list.forEach((c, ci) => {
-      const tid = termIdOf[c.termName];
+    list.forEach((c, ci) => c.termNames.forEach((tn) => {
+      const tid = termIdOf[tn];
       for (const sl of c.slots) {
         const existing = termSlots(tid).find((o) => o.day === sl.day && o.period === sl.period && o.name);
         if (existing) { skipped++; continue; }
         st.upsert('slots', { id: slotId(tid, sl.day, sl.period), term: tid, day: sl.day, period: sl.period, name: c.name, room: '', teacher: '', link: `${TACT_BASE}/portal/site/${encodeURIComponent(c.id)}`, color: COLORS[(ci * 5) % COLORS.length], note: '', exam: '', attend: '', grade: {} }, { silent: true });
         added++;
       }
-    });
+    }));
   });
   const tt = st.store.data.timetable;
   if (maxP > tt.periods.length || (sat && !tt.saturday)) {
