@@ -240,25 +240,39 @@ function viewMonth() {
   const [y, m] = ui.month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
   const start = addDays(first, -first.getDay());
-  const end = addDays(start, 41);
+  const weeks = Math.ceil((first.getDay() + new Date(y, m, 0).getDate()) / 7);
+  const end = addDays(start, weeks * 7 - 1);
   const from = ymd(start), to = ymd(end);
   const evs = eventsInRange(from, to);
   const dues = todosInRange(from, to);
   const td = today();
+  // 選んでいる日（その月の中にないときは今日か1日）
+  let sel = ui.date;
+  if (sel.slice(0, 7) !== ui.month) sel = td.slice(0, 7) === ui.month ? td : ui.month + '-01';
+  const small = innerWidth <= 480;
+  const max = small ? 3 : 4;
   let cells = '';
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < weeks * 7; i++) {
     const d = addDays(start, i);
     const ds = ymd(d);
     const items = [
-      ...(evs[ds] || []).map((e) => `<span class="chip ${e.allDay ? 'fill' : ''}" style="--c:${esc(e.color || DEFAULT_COLOR)}">${e.allDay ? '' : `<span class="tm">${esc(e.start)} </span>`}${esc(e.title)}</span>`),
-      ...(dues[ds] || []).map((t) => chip('⏰' + t.title, t.color || TACT_COLOR, `due ${t.done ? 'strike' : ''}`)),
+      ...(evs[ds] || []).map((e) => `<span class="mi ${e.allDay ? 'ad' : ''}" style="--c:${esc(e.color || DEFAULT_COLOR)}">${e.allDay ? '' : `<span class="tm">${esc(e.start)} </span>`}${esc(e.title)}</span>`),
+      ...(dues[ds] || []).map((t) => `<span class="mi due ${t.done ? 'strike' : ''}" style="--c:${esc(t.color || TACT_COLOR)}"><span class="ico">⏰</span>${esc(t.title)}</span>`),
     ];
-    const max = 4;
-    cells += `<div class="cell ${d.getMonth() !== m - 1 ? 'other' : ''} ${ds === td ? 'today' : ''} wd${d.getDay()}" data-act="month-day" data-date="${ds}">
+    cells += `<div class="cell ${d.getMonth() !== m - 1 ? 'other' : ''} ${ds === td ? 'today' : ''} ${ds === sel ? 'sel' : ''} wd${d.getDay()}" data-act="month-day" data-date="${ds}">
       <div class="dn">${d.getDate()}</div>
       <div class="items">${items.slice(0, max).join('')}${items.length > max ? `<span class="more">+${items.length - max}</span>` : ''}</div>
     </div>`;
   }
+  // 選んだ日の予定一覧（名前が全部読める）
+  const sd = parseYmd(sel);
+  const dayEvs = evs[sel] || [];
+  const dayDues = dues[sel] || [];
+  const dayClasses = classesOn(sel);
+  const rows = [
+    ...dayEvs.map((e) => `<div class="citem" data-act="ev-edit" data-id="${esc(e.id)}" data-date="${sel}"><i style="background:${esc(e.color || DEFAULT_COLOR)}"></i><span class="ct">${e.allDay ? '終日' : `${esc(e.start)}<br>${esc(e.end || '')}`}</span><b>${esc(e.title)}</b></div>`),
+    ...dayClasses.sort((a, b) => a.period - b.period).map((c) => `<div class="citem past0" data-act="slot-edit" data-id="${esc(c.id)}"><i style="background:${esc(c.color || DEFAULT_COLOR)};opacity:.5"></i><span class="ct">${c.s}<br>${c.e}</span><b>${esc(c.name)}</b><small>${c.period}限</small></div>`),
+  ].join('');
   return `
   <div class="head">
     <button class="nb" data-act="month-move" data-n="-1">‹</button>
@@ -266,7 +280,11 @@ function viewMonth() {
     <button class="nb" data-act="month-move" data-n="1">›</button>
     ${ui.month === td.slice(0, 7) ? '' : '<button class="pill" data-act="month-today">今月</button>'}
   </div>
-  <div class="mgrid">${WD.map((w, i) => `<div class="wdh wd${i}">${w}</div>`).join('')}${cells}</div>
+  <div class="mgrid" id="mgrid">${WD.map((w, i) => `<div class="wdh wd${i}">${w}</div>`).join('')}${cells}</div>
+  <section class="card mday">
+    <div class="mdayhead"><b>${sd.getMonth() + 1}月${sd.getDate()}日(${WD[sd.getDay()]})</b><button class="pill" data-act="month-open" data-date="${sel}">この日を開く ›</button></div>
+    ${rows || dayDues.length ? rows + dayDues.map((t) => todoRow(t, { showDate: false })).join('') : '<p class="empty">予定はありません</p>'}
+  </section>
   ${legend()}`;
 }
 
@@ -974,7 +992,14 @@ const actions = {
   'day-today': () => { ui.date = today(); ui._scrolled = false; render(); },
   'month-move': (el) => { const [y, m] = ui.month.split('-').map(Number); const d = new Date(y, m - 1 + Number(el.dataset.n), 1); ui.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; render(); },
   'month-today': () => { ui.month = today().slice(0, 7); render(); },
-  'month-day': (el) => { ui.date = el.dataset.date; go('day'); },
+  'month-day': (el) => {
+    // 1回目のタップで選ぶ（下に一覧が出る）、選んでいる日をもう一度タップで1日の画面へ
+    if (ui.date === el.dataset.date) { go('day'); return; }
+    ui.date = el.dataset.date;
+    if (ui.date.slice(0, 7) !== ui.month) ui.month = ui.date.slice(0, 7);
+    render();
+  },
+  'month-open': (el) => { ui.date = el.dataset.date; go('day'); },
   'ev-edit': (el) => openEventModal({ id: el.dataset.id, occ: el.dataset.date }),
   'todo-edit': (el) => openTodoModal(el.dataset.id),
   'todo-toggle': (el) => toggleTodo(el.dataset.id),
@@ -1087,6 +1112,19 @@ document.addEventListener('keydown', (e) => {
 
 $('#fab').onclick = () => (ui.view === 'todo' ? openTodoModal() : openEventModal({ date: ui.view === 'month' && ui.month !== today().slice(0, 7) ? ui.month + '-01' : ui.date }));
 $('#sync').onclick = () => (st.configured() ? st.sync() : go('settings'));
+
+// 月の画面：左右スワイプで月を切り替え
+let swipe = null;
+document.addEventListener('touchstart', (e) => {
+  if (ui.view !== 'month' || !e.target.closest('#mgrid')) return;
+  swipe = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!swipe) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) actions['month-move']({ dataset: { n: dx < 0 ? 1 : -1 } });
+}, { passive: true });
 
 // ================= 起動 =================
 st.onChange(() => {
