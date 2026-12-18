@@ -108,7 +108,7 @@ function todoRow(t, { showDate = true } = {}) {
   return `<div class="todo ${t.done ? 'done' : ''} lv-${r.level}" data-act="todo-edit" data-id="${esc(t.id)}">
     ${doneBtn(t)}
     <div class="tbody">
-      <div class="ttitle"><span class="dot" style="background:${esc(t.color || (t.source === 'tact' ? TACT_COLOR : DEFAULT_COLOR))}"></span>${t.source === 'tact' ? '<span class="badge">課題</span>' : ''}${esc(t.title)}</div>
+      <div class="ttitle"><span class="dot" style="background:${esc(t.color || (t.source === 'tact' ? TACT_COLOR : DEFAULT_COLOR))}"></span>${t.source === 'tact' ? `<span class="badge">${t.kind === 'quiz' ? 'テスト' : '課題'}</span>` : ''}${esc(t.title)}</div>
       <div class="tmeta">${[t.course && esc(t.course), t.due && (showDate ? esc(fmtDue(t.due)) : esc(t.due.slice(11)) + ' 締切'), r.text && `<b class="rem">${r.text}</b>`, t.eventId && st.get('events', t.eventId) ? '📅登録済' : ''].filter(Boolean).join(' · ')}</div>
     </div>
     <div class="tacts">
@@ -525,7 +525,8 @@ function openTodoModal(id) {
     const form = $('form', sheet);
     form.course.addEventListener('change', () => {
       const s = st.list('slots').find((x) => x.name === form.course.value);
-      if (s?.link && !form.link.value) form.link.value = s.link;
+      if (s?.link && (!form.link.value || form.link.value.replace(/\/$/, '') === TACT_BASE)) form.link.value = s.link;
+      if (s?.color) { const r = form.querySelector(`input[name=color][value="${s.color}"]`); if (r) r.checked = true; }
     });
     form.addEventListener('submit', (x) => {
       x.preventDefault();
