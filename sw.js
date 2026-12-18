@@ -1,5 +1,5 @@
 // Service Worker: オフライン対応とプッシュ通知
-const CACHE = 'mycal-v1';
+const CACHE = 'mycal-v2';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg',
   'js/app.js', 'js/util.js', 'js/store.js', 'js/github.js', 'js/recur.js', 'js/push.js', 'js/tact.js',

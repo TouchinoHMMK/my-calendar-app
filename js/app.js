@@ -119,7 +119,7 @@ function todoRow(t, { showDate = true } = {}) {
 }
 
 // ---------- 1日の画面 ----------
-const HOUR = 52;
+const HOUR = innerWidth <= 400 ? 40 : 52;
 function viewDay() {
   const ds = ui.date;
   const d = parseYmd(ds);
@@ -258,7 +258,7 @@ function viewTimetable() {
   const now = new Date();
   const curWd = now.getDay();
   const nowMin = now.getHours() * 60 + now.getMinutes();
-  let html = `<div class="tt" style="grid-template-columns: 54px repeat(${days.length}, 1fr)"><div></div>${days.map((d) => `<div class="tth ${d === curWd ? 'cur' : ''}">${WD[d]}</div>`).join('')}`;
+  let html = `<div class="tt" style="grid-template-columns: var(--ttcol, 54px) repeat(${days.length}, 1fr)"><div></div>${days.map((d) => `<div class="tth ${d === curWd ? 'cur' : ''}">${WD[d]}</div>`).join('')}`;
   tt.periods.forEach((p, i) => {
     const pn = i + 1;
     const live = nowMin >= toMin(p.s) && nowMin < toMin(p.e);

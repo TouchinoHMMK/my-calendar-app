@@ -293,3 +293,67 @@ form.allday .times { display: none; }
 }
 .toast button { border: 0; background: none; color: #8c9eff; font-weight: 700; }
 @media (min-width: 900px) { .toast { bottom: 30px; } }
+
+/* 小さい画面（iPhone SE など）向けのコンパクト表示 */
+@media (max-width: 400px) {
+  :root { --nav-h: 50px; }
+  body { font-size: 14px; }
+  #main { padding: calc(6px + var(--safe-t)) 8px calc(var(--nav-h) + var(--safe-b) + 72px); }
+  .tab { font-size: 10px; gap: 0; }
+  .tab .ti { font-size: 17px; }
+  .sync { top: calc(6px + var(--safe-t)); right: 8px; padding: 2px 8px; font-size: 11px; }
+  .fab { width: 46px; height: 46px; font-size: 24px; right: 12px; bottom: calc(var(--nav-h) + var(--safe-b) + 12px); }
+  .toast { font-size: 12px; padding: 8px 12px; bottom: calc(var(--nav-h) + var(--safe-b) + 66px); }
+  .head { min-height: 36px; margin: 0 64px 6px 0; gap: 4px; }
+  .htitle { font-size: 17px; }
+  .htitle small { font-size: 12px; }
+  .nb { width: 30px; height: 30px; font-size: 18px; }
+  .pill { padding: 4px 10px; font-size: 12px; }
+  .card { padding: 8px 10px; margin-bottom: 8px; border-radius: 12px; }
+  .card h3 { font-size: 13px; margin-bottom: 4px; }
+  .todo { gap: 6px; padding: 6px 0; }
+  .ttitle { font-size: 13px; gap: 4px; }
+  .tmeta { font-size: 11px; }
+  .badge { font-size: 9px; padding: 0 4px; }
+  .dot { width: 8px; height: 8px; }
+  .donebtn { font-size: 11px; padding: 3px 7px; min-width: 44px; border-width: 1.5px; }
+  .tacts { gap: 4px; }
+  .linkbtn { font-size: 10px; padding: 3px 5px; border-radius: 6px; }
+  .iconbtn { font-size: 10px; padding: 2px 4px; border-radius: 6px; }
+  .chip { font-size: 10px; }
+  .chip.big { font-size: 12px; padding: 4px 8px; }
+  .hr span { font-size: 10px; left: 4px; }
+  .blk b { font-size: 11px; }
+  .blk span { font-size: 10px; }
+  .wdh { font-size: 11px; padding: 2px 0; }
+  .cell { min-height: 64px; padding: 2px; }
+  .cell .dn { font-size: 11px; width: 19px; height: 19px; }
+  .quickadd { gap: 4px; margin-bottom: 6px; }
+  .quickadd input { padding: 6px 8px; font-size: 13px; border-radius: 8px; }
+  .quickadd button.primary { padding: 6px 12px; font-size: 13px; }
+  .seg { margin-bottom: 6px; }
+  .seg button, .seg label { padding: 5px 2px; font-size: 12px; }
+  .tt { gap: 3px; }
+  .tth { font-size: 12px; padding: 2px 0; }
+  .ttp b { font-size: 13px; }
+  .ttp small { font-size: 9px; }
+  .tts { min-height: 62px; padding: 3px; border-radius: 8px; }
+  .tts b { font-size: 10px; }
+  .tts span, .ttlink { font-size: 9px; }
+  .hint { font-size: 12px; }
+  .sheet { padding: 4px 12px calc(14px + var(--safe-b)); }
+  .mhead { padding: 6px 0; font-size: 14px; }
+  .titlein { font-size: 17px; padding: 6px 2px; }
+  .frow { margin-top: 6px; }
+  .flabel { margin: 10px 0 4px; font-size: 12px; }
+  .grid2 input, .frow input, .frow select, textarea, .colorlabels input { padding: 7px 8px; font-size: 14px; }
+  .colors { gap: 5px; }
+  .colors label { width: 32px; }
+  .colors i { width: 26px; height: 26px; }
+  .customc input[type=color] { width: 28px; height: 28px; }
+  .wds { gap: 4px; }
+  .wds span { height: 32px; font-size: 13px; }
+  .dpgrid button { height: 30px; font-size: 12px; }
+  .row button, .btn, .danger button, details > button, button.primary { padding: 7px 10px; font-size: 13px; }
+}
+@media (max-width: 400px) { .tt { --ttcol: 38px; } }
